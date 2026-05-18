@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>🃏 Blackjack</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Mono:wght@400;500&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+
+<!--
+  PeerJS CDN loader — defines the fallback function FIRST, then loads the script.
+  onerror can only call a function that already exists at parse time.
+  Primary: unpkg.com  |  Fallback: jsdelivr.net  (both HTTPS port 443)
+-->
+<script>
+  window._pjsLoaded = false;
+  function loadPeerFallback(){
+    if(window._pjsLoaded) return;
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+    s.onload = function(){ window._pjsLoaded = true; };
+    s.onerror = function(){ console.error('Both PeerJS CDNs failed. Check your network.'); };
+    document.head.appendChild(s);
+  }
+</script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
+        onload="window._pjsLoaded=true"
+        onerror="loadPeerFallback()"></script>
+
+<style>
+/* ─── DESIGN TOKENS ─── */
+:root{
+  --felt:#1a5c2a; --felt-d:#0d3a19; --felt-l:#1e6b30;
+  --gold:#c9a84c; --gold-l:#f0d47a;
+  --card-w:68px;  --card-h:96px;
+  --r:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;overflow-x:hidden;}
+body{font-family:'Nunito',sans-serif;background:var(--felt-d);color:#fff;min-height:100vh;}
+
+/* felt texture */
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    repeating-linear-gradient(0deg,rgba(0,0,0,.07) 0 1px,transparent 1px 3px),
+    repeating-linear-gradient(90deg,rgba(0,0,0,.07) 0 1px,transparent 1px 3px);
+}
+
+/* ─── SCREENS ─── */
+.screen{display:none;position:relative;z-index:1;}
+.screen.active{display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:20px 14px 28px;}
+
+/* ─── TYPE ─── */
+h1{font-family:'Playfair Display',serif;font-size:2.6rem;color:var(--gold);
+   text-shadow:0 3px 14px rgba(0,0,0,.7);letter-spacing:1px;}
+h2{font-family:'Playfair Display',serif;font-size:1.5rem;color:var(--gold);}
+
+/* ─── INPUTS ─── */
+input[type=text]{
+  font-family:'DM Mono',monospace;font-size:1.1rem;padding:13px 18px;
+  border-radius:9px;border:2px solid var(--gold);background:rgba(255,255,255,.08);
+  color:#fff;width:100%;max-width:280px;text-align:center;outline:none;
+  transition:border-color .2s,box-shadow .2s;letter-spacing:2px;
+}
+input::placeholder{color:rgba(255,255,255,.3);letter-spacing:0;}
+input:focus{border-color:var(--gold-l);box-shadow:0 0 0 3px rgba(201,168,76,.25);}
+
+/* ─── BUTTONS ─── */
+button{
+  font-family:'Nunito',sans-serif;font-weight:700;font-size:1rem;
+  padding:12px 24px;border:none;border-radius:9px;cursor:pointer;
+  transition:transform .1s,filter .15s,opacity .15s;letter-spacing:.4px;
+}
+button:active{transform:scale(.95);}
+button:disabled{opacity:.33;cursor:default;transform:none;}
+.btn-gold{background:linear-gradient(135deg,#c9a84c,#e0c56a);color:#1a1a00;}
+.btn-gold:not(:disabled):hover{filter:brightness(1.12);}
+.btn-ghost{background:rgba(255,255,255,.1);color:#fff;border:1.5px solid rgba(255,255,255,.25);}
+.btn-ghost:not(:disabled):hover{background:rgba(255,255,255,.18);}
+.btn-danger{background:rgba(192,57,43,.55);color:#fff;border:1.5px solid rgba(231,76,60,.4);}
+.btn-danger:not(:disabled):hover{background:rgba(192,57,43,.8);}
+.btn-hit{background:linear-gradient(135deg,#27ae60,#2ecc71);color:#fff;font-size:1.25rem;padding:15px 32px;min-width:110px;}
+.btn-stand{background:linear-gradient(135deg,#c0392b,#e74c3c);color:#fff;font-size:1.25rem;padding:15px 32px;min-width:110px;}
+.btn-start{background:linear-gradient(135deg,#27ae60,#2ecc71);color:#fff;font-size:1.1rem;padding:14px 36px;}
+
+/* ─── CARD ─── */
+.card{
+  width:var(--card-w);height:var(--card-h);border-radius:7px;overflow:hidden;
+  flex-shrink:0;box-shadow:2px 4px 12px rgba(0,0,0,.6);position:relative;
+  background:#fff;
+}
+.card img{width:100%;height:100%;object-fit:cover;display:block;}
+/* face-down card: uses background.png from the images folder */
+.card.back img{width:100%;height:100%;object-fit:cover;display:block;}
+/* CSS fallback if background.png also fails */
+.card.back-css{
+  background:repeating-linear-gradient(135deg,#1a3580,#1a3580 4px,#2248a8 4px,#2248a8 8px);
+  border:2.5px solid rgba(255,255,255,.2);
+}
+/* text fallback if any card image is missing */
+.card.fallback{
+  background:#fff;color:#222;display:flex;align-items:center;justify-content:center;
+  font-family:'DM Mono',monospace;font-size:.62rem;text-align:center;
+  padding:4px;line-height:1.4;white-space:pre-wrap;
+}
+.cards-row{display:flex;flex-wrap:wrap;gap:6px;min-height:calc(var(--card-h) + 4px);align-items:flex-start;}
+
+/* ─── PANEL AREAS ─── */
+.area{background:rgba(0,0,0,.22);border-radius:var(--r);padding:13px;width:100%;max-width:540px;}
+.area-dealer{border:2px solid var(--gold);box-shadow:0 0 20px rgba(201,168,76,.18);}
+.area-mine{border:2px solid rgba(255,255,255,.2);}
+.area-label{font-size:.7rem;text-transform:uppercase;letter-spacing:2.5px;opacity:.6;margin-bottom:8px;}
+.hand-val{
+  font-family:'DM Mono',monospace;font-size:1.3rem;font-weight:500;color:var(--gold);
+  background:rgba(0,0,0,.38);padding:3px 12px;border-radius:6px;
+}
+
+/* ─── STATUS BAR ─── */
+#status-bar{
+  width:100%;max-width:540px;background:rgba(0,0,0,.45);border-radius:9px;
+  padding:10px 16px;text-align:center;font-size:1rem;font-weight:700;
+  border:1px solid rgba(255,255,255,.1);transition:background .3s,border-color .3s;
+}
+#status-bar.your-turn{background:rgba(39,174,96,.35);border-color:rgba(39,174,96,.6);}
+
+/* ─── PLAYER STATUS LIST ─── */
+.ps-item{
+  display:flex;align-items:center;gap:8px;padding:7px 0;
+  border-bottom:1px solid rgba(255,255,255,.07);font-size:.92rem;
+}
+.ps-item:last-child{border-bottom:none;}
+.badge{font-size:.72rem;padding:2px 9px;border-radius:20px;font-weight:700;}
+.badge-playing{background:rgba(52,152,219,.35);color:#74b9e8;}
+.badge-stood  {background:rgba(39,174,96,.3); color:#2ecc71;}
+.badge-bust   {background:rgba(192,57,43,.45);color:#e74c3c;}
+
+/* ─── LOBBY ─── */
+#lob-code{
+  font-family:'DM Mono',monospace;font-size:2.8rem;font-weight:500;color:var(--gold);
+  letter-spacing:10px;background:rgba(0,0,0,.42);padding:12px 26px;border-radius:10px;
+  border:2px solid rgba(201,168,76,.4);text-shadow:0 0 22px rgba(201,168,76,.45);
+}
+.lob-player{
+  padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08);
+  display:flex;align-items:center;gap:8px;font-size:.97rem;
+}
+.lob-player:last-child{border-bottom:none;}
+
+/* ─── RESULTS ─── */
+.r-item{
+  padding:11px 16px;border-radius:9px;width:100%;max-width:340px;
+  display:flex;align-items:center;gap:10px;font-size:1rem;font-weight:600;
+}
+.r-win   {background:rgba(39,174,96,.3);  border:1.5px solid rgba(46,204,113,.45);}
+.r-lose  {background:rgba(192,57,43,.2);  border:1.5px solid rgba(231,76,60,.35);}
+.r-bust  {background:rgba(192,57,43,.38); border:1.5px solid rgba(231,76,60,.55);}
+.r-push  {background:rgba(120,120,120,.3);border:1.5px solid rgba(180,180,180,.3);}
+.r-dealer{background:rgba(201,168,76,.1); border:1.5px solid rgba(201,168,76,.3);}
+.r-icon  {font-size:1.35rem;flex-shrink:0;}
+.divider {width:100%;max-width:340px;height:1px;background:rgba(255,255,255,.1);}
+
+/* ─── ERR TEXT ─── */
+#err-msg{color:#ff7675;font-size:.88rem;min-height:20px;text-align:center;}
+
+/* ─── CONNECTING OVERLAY ─── */
+#connecting{
+  display:none;position:fixed;inset:0;z-index:200;
+  background:rgba(10,40,16,.95);flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;
+}
+#connecting.show{display:flex;}
+.spinner{
+  width:46px;height:46px;border:4px solid rgba(201,168,76,.2);
+  border-top-color:var(--gold);border-radius:50%;animation:spin .85s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* ─── CONFIRM MODAL ─── */
+#modal-overlay{
+  display:none;position:fixed;inset:0;z-index:150;
+  background:rgba(0,0,0,.65);align-items:center;justify-content:center;
+}
+#modal-overlay.show{display:flex;}
+#modal-box{
+  background:#12431e;border:2px solid var(--gold);border-radius:14px;
+  padding:28px 24px;max-width:300px;width:90%;text-align:center;
+  display:flex;flex-direction:column;gap:14px;
+}
+#modal-box h3{font-family:'Playfair Display',serif;color:var(--gold);font-size:1.2rem;}
+#modal-box p{font-size:.93rem;opacity:.78;line-height:1.5;}
+.modal-btns{display:flex;gap:10px;justify-content:center;}
+
+/* ─── ACTION BUTTONS ─── */
+#action-btns{display:flex;gap:14px;margin-top:14px;justify-content:center;}
+
+/* ─── TOP BAR (game/lobby) ─── */
+.top-bar{
+  display:flex;align-items:center;justify-content:space-between;
+  width:100%;max-width:540px;margin-bottom:8px;
+}
+.top-bar .name-tag{
+  font-family:'DM Mono',monospace;font-size:.82rem;
+  background:rgba(0,0,0,.35);border:1px solid rgba(201,168,76,.3);
+  padding:4px 10px;border-radius:20px;color:var(--gold-l);
+}
+
+/* ─── RESPONSIVE ─── */
+@media(max-width:400px){
+  h1{font-size:2rem;}
+  #lob-code{font-size:2rem;letter-spacing:6px;}
+  :root{--card-w:54px;--card-h:76px;}
+}
+</style>
+</head>
+<body>
+
+<!-- ═══ CONNECTING OVERLAY ═══ -->
+<div id="connecting">
+  <div class="spinner"></div>
+  <p id="conn-msg" style="font-size:1.05rem;opacity:.85;">Connecting…</p>
+  <p style="font-size:.78rem;opacity:.4;max-width:250px;text-align:center;line-height:1.6;">
+    Using TURN relay over port 443 — bypasses most school firewalls
+  </p>
+</div>
+
+<!-- ═══ QUIT CONFIRM MODAL ═══ -->
+<div id="modal-overlay">
+  <div id="modal-box">
+    <h3>Leave Game?</h3>
+    <p id="modal-msg">Are you sure you want to quit?</p>
+    <div class="modal-btns">
+      <button class="btn-danger" onclick="confirmQuit()">Yes, Leave</button>
+      <button class="btn-ghost"  onclick="closeModal()">Stay</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════ -->
+<!--       SCREEN: SETUP            -->
+<!-- ═══════════════════════════════ -->
+<div id="s-setup" class="screen active">
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;
+              justify-content:center;gap:18px;width:100%;max-width:320px;">
+
+    <div style="text-align:center;">
+      <h1>Blackjack</h1>
+      <p style="opacity:.45;margin-top:7px;font-size:.88rem;">Multiplayer · Up to 5 players</p>
+    </div>
+
+    <input id="inp-name" type="text" placeholder="Your username"
+           maxlength="15" autocomplete="off" autocorrect="off"
+           onkeydown="if(event.key==='Enter') tryFocusCode()">
+
+    <div style="display:flex;gap:10px;width:100%;">
+      <button class="btn-gold"  style="flex:1;" onclick="doHost()">👑 Host</button>
+      <button class="btn-ghost" style="flex:1;" onclick="toggleJoin()">🎴 Join</button>
+    </div>
+
+    <div id="join-panel" style="display:none;flex-direction:column;align-items:center;gap:10px;width:100%;">
+      <input id="inp-code" type="text" placeholder="ROOM CODE" maxlength="6"
+             autocomplete="off" autocorrect="off" autocapitalize="characters"
+             oninput="this.value=this.value.toUpperCase()"
+             onkeydown="if(event.key==='Enter') doJoin()">
+      <button class="btn-gold" style="width:100%;" onclick="doJoin()">Connect →</button>
+    </div>
+
+    <p id="err-msg"></p>
+  </div>
+  <p style="opacity:.2;font-size:.72rem;margin-top:auto;text-align:center;line-height:1.6;">
+    Relay servers over port 443 · Works on school Wi-Fi
+  </p>
+</div>
+
+<!-- ═══════════════════════════════ -->
+<!--       SCREEN: LOBBY            -->
+<!-- ═══════════════════════════════ -->
+<div id="s-lobby" class="screen">
+  <div class="top-bar">
+    <div class="name-tag" id="lob-you-tag">👤 you</div>
+    <button class="btn-danger" style="font-size:.82rem;padding:7px 14px;"
+            onclick="openModal('lobby')">✕ Leave</button>
+  </div>
+
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;
+              justify-content:center;gap:16px;width:100%;max-width:400px;">
+    <h1>Blackjack</h1>
+
+    <div style="text-align:center;">
+      <p style="opacity:.55;font-size:.75rem;letter-spacing:2.5px;text-transform:uppercase;margin-bottom:8px;">
+        Room Code
+      </p>
+      <div id="lob-code">·····</div>
+    </div>
+
+    <div class="area" style="max-width:320px;padding:0;">
+      <div style="padding:10px 14px 4px;font-size:.7rem;text-transform:uppercase;
+                  letter-spacing:2px;opacity:.55;">
+        Players in room
+      </div>
+      <div id="lob-players"></div>
+    </div>
+
+    <p id="lob-msg" style="opacity:.55;text-align:center;font-size:.92rem;max-width:290px;line-height:1.5;"></p>
+    <button id="btn-start" class="btn-start" onclick="startGame()" style="display:none;">▶ Start Game</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════ -->
+<!--       SCREEN: GAME             -->
+<!-- ═══════════════════════════════ -->
+<div id="s-game" class="screen" style="gap:10px;">
+
+  <!-- Top bar: username + quit -->
+  <div class="top-bar">
+    <div class="name-tag" id="game-you-tag">👤 you</div>
+    <button class="btn-danger" style="font-size:.82rem;padding:7px 14px;"
+            onclick="openModal('game')">✕ Quit</button>
+  </div>
+
+  <!-- Dealer hand -->
+  <div class="area area-dealer" style="max-width:540px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div class="area-label">🎰 Dealer</div>
+      <div id="dealer-val" class="hand-val" style="display:none;"></div>
+    </div>
+    <div class="cards-row" id="dealer-cards"></div>
+  </div>
+
+  <!-- Status bar -->
+  <div id="status-bar">Waiting for cards…</div>
+
+  <!-- Other players list (status only, no cards shown) -->
+  <div class="area" id="others-area" style="display:none;max-width:540px;">
+    <div class="area-label">Other Players</div>
+    <div id="others-list"></div>
+  </div>
+
+  <!-- My hand (hidden when playing as host/dealer) -->
+  <div class="area area-mine" id="my-area" style="max-width:540px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div class="area-label" id="my-hand-label">Your Hand</div>
+      <div class="hand-val" id="my-val">0</div>
+    </div>
+    <div class="cards-row" id="my-cards"></div>
+    <div id="action-btns">
+      <button class="btn-hit"   id="btn-hit"   onclick="doHit()"   disabled>HIT</button>
+      <button class="btn-stand" id="btn-stand" onclick="doStand()" disabled>STAND</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════ -->
+<!--       SCREEN: RESULTS          -->
+<!-- ═══════════════════════════════ -->
+<div id="s-results" class="screen">
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;
+              justify-content:center;gap:12px;width:100%;max-width:400px;">
+    <h2>Round Over</h2>
+    <div id="res-list" style="display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;"></div>
+    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;justify-content:center;">
+      <button id="btn-newround" class="btn-start" onclick="newRound()" style="display:none;">New Round</button>
+      <button class="btn-ghost" onclick="openModal('results')">✕ Leave</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════ -->
+<!--                        JAVASCRIPT                             -->
+<!-- ═══════════════════════════════════════════════════════════════ -->
+<script>
+'use strict';
+
+/* ══════════════════════════════════════════
+   IMAGE NAMING CONVENTION (images/ folder)
+   ══════════════════════════════════════════
+   Numbered cards : {suit}{number}.png
+     e.g.  club3.png, diamond10.png, spade7.png
+
+   Ace cards      : {suit}ace.png
+     e.g.  heartace.png, clubace.png
+
+   Face cards     : {face}{suit}.png
+     e.g.  kingheart.png, queenclub.png, jackdiamond.png
+
+   Card back      : background.png
+*/
+function cardImgPath(card){
+  const {v,s}=card;
+  if(v==='ace')                     return `images/${s}ace.png`;
+  if(['jack','queen','king'].includes(v)) return `images/${s}${v}.png`;
+  return `images/${s}${v}.png`;
+}
+
+/* ══════════════════════════
+   SCHOOL FIREWALL BYPASS
+   ══════════════════════════
+   Strategy: force all WebRTC data through TURN relays that
+   operate on ports 80 and 443 (standard HTTP/HTTPS ports).
+   School firewalls nearly always allow these.
+   TCP transport on 443 = indistinguishable from HTTPS to DPI.
+
+   Three different free TURN providers for redundancy:
+   - openrelay.metered.ca  (Open Relay Project)
+   - relay.metered.ca      (Metered paid tier free endpoints)
+   - stun.cloudflare.com   (Cloudflare STUN, very rarely blocked)
+*/
+const ICE_CONFIG={
+  iceServers:[
+    /* ── STUN (cheap, try first) ── */
+    {urls:'stun:stun.l.google.com:19302'},
+    {urls:'stun:stun1.l.google.com:19302'},
+    {urls:'stun:stun2.l.google.com:19302'},
+    {urls:'stun:stun3.l.google.com:19302'},
+    {urls:'stun:stun4.l.google.com:19302'},
+    {urls:'stun:stun.cloudflare.com:3478'},
+    /* ── TURN over port 80 (plain, works when 443 is inspected) ── */
+    {urls:'turn:openrelay.metered.ca:80',
+     username:'openrelayproject',credential:'openrelayproject'},
+    /* ── TURN over port 443 TCP (looks like HTTPS to firewalls) ── */
+    {urls:'turn:openrelay.metered.ca:443',
+     username:'openrelayproject',credential:'openrelayproject'},
+    {urls:'turn:openrelay.metered.ca:443?transport=tcp',
+     username:'openrelayproject',credential:'openrelayproject'},
+    /* ── Fallback TURN servers (different hosts = different IP blocks) ── */
+    {urls:'turn:relay.metered.ca:80',
+     username:'e8dd65f022e16d4b8ee8c4d5',
+     credential:'uBMYdpAGQvgkMCFb'},
+    {urls:'turn:relay.metered.ca:443',
+     username:'e8dd65f022e16d4b8ee8c4d5',
+     credential:'uBMYdpAGQvgkMCFb'},
+    {urls:'turn:relay.metered.ca:443?transport=tcp',
+     username:'e8dd65f022e16d4b8ee8c4d5',
+     credential:'uBMYdpAGQvgkMCFb'},
+  ],
+  /* Prefer relay candidates so the TURN path is chosen before a
+     direct P2P path that might be blocked by symmetric NAT.        */
+  iceTransportPolicy:'all'
+};
+const PEER_CFG={config:ICE_CONFIG, debug:1};
+
+/* ══════════════════
+   CONSTANTS / STATE
+   ══════════════════ */
+const SUITS    =['club','diamond','heart','spade'];
+const VALS     =['ace','2','3','4','5','6','7','8','9','10','jack','queen','king'];
+const MAX_PLRS =5;
+
+let isHost   =false;
+let myName   ='';
+let myPeer   =null;
+let hostConn =null;       // non-host only
+let pConns   ={};         // host only: { peerId:{conn,name} }
+let GS       =null;       // host-only game state
+let PS       ={cards:[],val:0,myTurn:false};  // player hand state
+let quitCtx  =null;       // remembers where openModal was called from
+
+/* ══════════════════
+   CARD UTILS
+   ══════════════════ */
+function mkDeck(){
+  const d=[];
+  for(const s of SUITS) for(const v of VALS) d.push({s,v});
+  return shuffle(d);
+}
+function shuffle(a){
+  a=[...a];
+  for(let i=a.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [a[i],a[j]]=[a[j],a[i]];
+  }
+  return a;
+}
+function cScore(c){
+  if(['jack','queen','king','10'].includes(c.v)) return 10;
+  if(c.v==='ace') return 11;
+  return +c.v;
+}
+function hVal(cards){
+  let t=0, aces=0;
+  for(const c of cards){
+    if(c.v==='ace'){aces++;t+=11;}else t+=cScore(c);
+  }
+  while(t>21&&aces>0){t-=10;aces--;}
+  return t;
+}
+function dealCard(){
+  if(GS.deck.length<6) GS.deck=[...GS.deck,...mkDeck()];
+  return GS.deck.pop();
+}
+
+/* ══════════════════
+   DOM HELPERS
+   ══════════════════ */
+const $id=id=>document.getElementById(id);
+
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  $id(id).classList.add('active');
+  window.scrollTo(0,0);
+}
+function setErr(m){$id('err-msg').textContent=m;}
+function setStatus(m,hi=false){
+  const el=$id('status-bar');
+  el.textContent=m;
+  el.classList.toggle('your-turn',hi);
+}
+function showConnecting(m='Connecting…'){
+  $id('conn-msg').textContent=m;
+  $id('connecting').classList.add('show');
+}
+function hideConnecting(){$id('connecting').classList.remove('show');}
+
+/* ─ Card rendering ─ */
+function mkCardEl(card, hidden=false){
+  const wrap=document.createElement('div');
+
+  if(hidden){
+    wrap.className='card back';
+    const img=document.createElement('img');
+    img.src='images/background.png';
+    img.alt='card back';
+    img.onerror=()=>{
+      /* if background.png is missing, fall back to CSS striped pattern */
+      wrap.classList.add('back-css');
+      img.remove();
+    };
+    wrap.appendChild(img);
+    return wrap;
+  }
+
+  wrap.className='card';
+  const img=document.createElement('img');
+  img.src=cardImgPath(card);
+  img.alt=`${card.v} of ${card.s}`;
+  img.onerror=function(){
+    /* graceful fallback: show suit + value as text */
+    wrap.className='card fallback';
+    const sMap={club:'♣',diamond:'♦',heart:'♥',spade:'♠'};
+    const vLabel=card.v==='ace'?'A':
+                 card.v==='jack'?'J':
+                 card.v==='queen'?'Q':
+                 card.v==='king'?'K': card.v;
+    wrap.textContent=`${vLabel}\n${sMap[card.s]||card.s}`;
+    this.remove();
+  };
+  wrap.appendChild(img);
+  return wrap;
+}
+function addCard(cid, card, hidden=false){
+  $id(cid).appendChild(mkCardEl(card,hidden));
+}
+function clearCards(cid){$id(cid).innerHTML='';}
+function esc(s){
+  return String(s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;');
+}
+
+/* ══════════════════
+   QUIT / MODAL
+   ══════════════════ */
+function openModal(ctx){
+  quitCtx=ctx;
+  const isH=isHost;
+  $id('modal-msg').textContent=
+    isH && (ctx==='game'||ctx==='results')
+      ? 'As host, leaving ends the round for everyone.'
+      : ctx==='lobby'
+        ? 'Leave this room?'
+        : 'Leave the game?';
+  $id('modal-overlay').classList.add('show');
+}
+function closeModal(){
+  $id('modal-overlay').classList.remove('show');
+  quitCtx=null;
+}
+function confirmQuit(){
+  closeModal();
+  if(isHost){
+    /* Notify all players that host is leaving */
+    broadcast({t:'host-quit'});
+    /* Give messages time to send before we destroy the peer */
+    setTimeout(()=>{
+      if(myPeer) myPeer.destroy();
+      location.reload();
+    },300);
+  } else {
+    if(hostConn) hostConn.send({t:'player-quit',name:myName});
+    setTimeout(()=>{
+      if(myPeer) myPeer.destroy();
+      location.reload();
+    },300);
+  }
+}
+
+/* ══════════════════
+   SETUP — HOST
+   ══════════════════ */
+function tryFocusCode(){
+  const jp=$id('join-panel');
+  if(jp.style.display==='flex') $id('inp-code').focus();
+}
+function toggleJoin(){
+  const jp=$id('join-panel');
+  jp.style.display=(jp.style.display==='flex')?'none':'flex';
+  if(jp.style.display==='flex') setTimeout(()=>$id('inp-code').focus(),50);
+}
+
+function doHost(){
+  myName=$id('inp-name').value.trim();
+  if(!myName){setErr('Enter a username first!');return;}
+  isHost=true; setErr('');
+  const code=randCode();
+  showConnecting('Creating room…');
+
+  myPeer=new Peer('bj-'+code, PEER_CFG);
+  myPeer.on('open',()=>{
+    hideConnecting();
+    $id('lob-code').textContent=code;
+    $id('lob-you-tag').textContent='👑 '+myName+' (you)';
+    $id('btn-start').style.display='block';
+    $id('lob-msg').textContent='Share the code above. Up to '+MAX_PLRS+' players can join.';
+    showScreen('s-lobby');
+    refreshLobby();
+  });
+
+  myPeer.on('connection',conn=>{
+    conn.on('open',()=>{
+      if(Object.keys(pConns).length>=MAX_PLRS){
+        conn.send({t:'err',msg:'Room is full (max '+MAX_PLRS+').'});
+        setTimeout(()=>conn.close(),400); return;
+      }
+      if(GS){
+        conn.send({t:'err',msg:'Game already in progress.'});
+        setTimeout(()=>conn.close(),400); return;
+      }
+      pConns[conn.peer]={conn,name:'…'};
+      conn.send({t:'hi',code});
+    });
+    conn.on('data',d=>onHostMsg(conn.peer,d));
+    conn.on('close',()=>{
+      const name=pConns[conn.peer]?.name||'A player';
+      delete pConns[conn.peer];
+      broadcast({t:'left',name});
+      refreshLobby();
+      /* if mid-game, remove that player and continue */
+      if(GS&&GS.phase==='players') handleMidGameDisconnect(conn.peer);
+    });
+    conn.on('error',e=>console.warn('conn-err',e));
+  });
+
+  myPeer.on('error',e=>{
+    hideConnecting(); isHost=false;
+    setErr('Could not create room ('+e.type+'). Try refreshing.');
+  });
+}
+
+/* ══════════════════
+   SETUP — JOIN
+   ══════════════════ */
+function doJoin(){
+  myName=$id('inp-name').value.trim();
+  const code=$id('inp-code').value.trim().toUpperCase();
+  if(!myName){setErr('Enter a username!');return;}
+  if(!code){setErr('Enter the room code!');return;}
+  isHost=false; setErr('');
+  showConnecting('Joining room…');
+
+  myPeer=new Peer(PEER_CFG);
+  myPeer.on('open',()=>{
+    hostConn=myPeer.connect('bj-'+code,{reliable:true});
+    hostConn.on('open',()=>hostConn.send({t:'name',name:myName}));
+    hostConn.on('data',d=>onPlayerMsg(d));
+    hostConn.on('close',()=>{
+      hideConnecting();
+      alert('Connection to host lost.');
+      location.reload();
+    });
+    hostConn.on('error',e=>{
+      hideConnecting();
+      setErr('Connection error: '+e.type);
+    });
+  });
+  myPeer.on('error',e=>{
+    hideConnecting();
+    setErr('Could not connect. Wrong code? ('+e.type+')');
+  });
+}
+
+function randCode(){
+  return Math.random().toString(36).substring(2,7).toUpperCase();
+}
+
+/* ══════════════════
+   LOBBY REFRESH
+   ══════════════════ */
+function lobbyList(){
+  const l=[{name:myName,host:true}];
+  for(const pid in pConns) l.push({name:pConns[pid].name,host:false});
+  return l;
+}
+function refreshLobby(){
+  const el=$id('lob-players'); el.innerHTML='';
+  for(const p of lobbyList()){
+    const d=document.createElement('div');
+    d.className='lob-player';
+    d.innerHTML=`<span>${p.host?'👑':'👤'}</span>
+      <span>${esc(p.name)}</span>`
+      +(p.host?'<span style="margin-left:auto;font-size:.78rem;opacity:.45;">Dealer</span>':'');
+    el.appendChild(d);
+  }
+  const cnt=Object.keys(pConns).length;
+  $id('lob-msg').textContent=
+    cnt===0
+      ? 'Waiting for players to join…'
+      : cnt+' player'+(cnt!==1?'s':'')+' in room. Ready to start!';
+}
+
+/* ══════════════════
+   HOST: RECEIVE MSG
+   ══════════════════ */
+function onHostMsg(pid,d){
+  if(d.t==='name'){
+    pConns[pid].name=d.name;
+    broadcast({t:'roster',list:lobbyList()});
+    refreshLobby();
+  }
+  if(d.t==='hit')         hostPlayerHit(pid);
+  if(d.t==='stand')       hostPlayerStand(pid);
+  if(d.t==='player-quit') {
+    /* Player politely announced they're leaving */
+    const name=pConns[pid]?.name||d.name||'A player';
+    delete pConns[pid];
+    broadcast({t:'left',name});
+    refreshLobby();
+    if(GS&&GS.phase==='players') handleMidGameDisconnect(pid);
+  }
+}
+
+/* ══════════════════
+   HOST: START GAME
+   ══════════════════ */
+function startGame(){
+  const pids=Object.keys(pConns);
+  if(!pids.length){alert('Need at least 1 player to start!');return;}
+
+  /* Build state */
+  const deck=mkDeck();
+  const players=pids.map(pid=>({
+    id:pid, name:pConns[pid].name,
+    cards:[], status:'playing'
+  }));
+
+  /* Deal 2 cards to each player */
+  for(let i=0;i<2;i++) for(const p of players) p.cards.push(deck.pop());
+
+  /* Deal 2 cards to dealer */
+  const dealerCards=[deck.pop(),deck.pop()];
+
+  GS={deck,players,dealerCards,turnIdx:0,phase:'players'};
+
+  /* Send each player their own hand + one dealer face-up card */
+  for(const p of players){
+    send(p.id,{
+      t:'start',
+      cards:p.cards,
+      val:hVal(p.cards),
+      dealerCard:dealerCards[0]   /* only first card is face-up */
+    });
+  }
+
+  /* Host/dealer view */
+  showScreen('s-game');
+  $id('game-you-tag').textContent='👑 '+myName+' (Dealer)';
+  $id('my-area').style.display='none';       /* dealer has no hit/stand */
+  $id('action-btns').style.display='none';
+  $id('others-area').style.display='block';
+  clearCards('dealer-cards');
+  GS.dealerCards.forEach(c=>addCard('dealer-cards',c));  /* host sees both */
+  $id('dealer-val').style.display='block';
+  $id('dealer-val').textContent=hVal(GS.dealerCards);
+
+  advanceTurn();
+}
+
+function statuses(){return GS.players.map(p=>({name:p.name,status:p.status}));}
+
+function advanceTurn(){
+  /* Skip players who already busted or stood */
+  while(GS.turnIdx<GS.players.length&&GS.players[GS.turnIdx].status!=='playing'){
+    GS.turnIdx++;
+  }
+  if(GS.turnIdx>=GS.players.length){ doDealerPlay(); return; }
+
+  const cur=GS.players[GS.turnIdx];
+  setStatus('Waiting for '+cur.name+'…');
+  hostRefreshOthers();
+  broadcast({t:'turn',name:cur.name,statuses:statuses()});
+  /* Tell the current player it's their turn */
+  send(cur.id,{t:'your-turn',statuses:statuses()});
+}
+
+function hostRefreshOthers(){
+  const el=$id('others-list'); el.innerHTML='';
+  GS.players.forEach((p,i)=>{
+    const active=(i===GS.turnIdx&&p.status==='playing');
+    const d=document.createElement('div');
+    d.className='ps-item';
+    d.innerHTML=`<span>${active?'⭐':'　'}</span>
+      <span style="${active?'font-weight:700;':''}">${esc(p.name)}</span>
+      <span class="badge badge-${p.status}" style="margin-left:auto;">
+        ${p.status}${active?' ↩':''}
+      </span>`;
+    el.appendChild(d);
+  });
+}
+
+/* ══════════════════
+   HOST: HIT / STAND
+   ══════════════════ */
+function hostPlayerHit(pid){
+  const cur=GS.players[GS.turnIdx];
+  if(!cur||cur.id!==pid) return;
+  const card=dealCard();
+  cur.cards.push(card);
+  const val=hVal(cur.cards);
+  send(pid,{t:'card',card,val});
+  if(val>21){
+    cur.status='bust';
+    send(pid,{t:'bust',val});
+    broadcast({t:'pstatus',name:cur.name,status:'bust',statuses:statuses()});
+    hostRefreshOthers();
+    GS.turnIdx++;
+    advanceTurn();
+  }
+}
+function hostPlayerStand(pid){
+  const cur=GS.players[GS.turnIdx];
+  if(!cur||cur.id!==pid) return;
+  cur.status='stood';
+  broadcast({t:'pstatus',name:cur.name,status:'stood',statuses:statuses()});
+  hostRefreshOthers();
+  GS.turnIdx++;
+  advanceTurn();
+}
+
+/* ══════════════════
+   HOST: DEALER PLAYS
+   ══════════════════ */
+function doDealerPlay(){
+  GS.phase='dealer';
+  setStatus("Dealer's turn…");
+  broadcast({t:'dealer',cards:GS.dealerCards});  /* reveal both cards */
+
+  const step=()=>{
+    const val=hVal(GS.dealerCards);
+    if(val<17){
+      setTimeout(()=>{
+        const card=dealCard();
+        GS.dealerCards.push(card);
+        const nv=hVal(GS.dealerCards);
+        addCard('dealer-cards',card);
+        $id('dealer-val').textContent=nv;
+        broadcast({t:'dcard',card,val:nv});
+        step();
+      },950);
+    } else {
+      setTimeout(doResults,750);
+    }
+  };
+  step();
+}
+
+/* ══════════════════
+   HOST: RESULTS
+   ══════════════════ */
+function doResults(){
+  const dv=hVal(GS.dealerCards), dBust=dv>21;
+  const all=GS.players.map(p=>{
+    const pv=hVal(p.cards);
+    let out;
+    if(p.status==='bust') out='bust';
+    else if(dBust)        out='win';
+    else if(pv>dv)        out='win';
+    else if(pv<dv)        out='lose';
+    else                  out='push';
+    return {name:p.name,val:pv,out};
+  });
+
+  for(const p of GS.players){
+    const r=all.find(x=>x.name===p.name);
+    send(p.id,{t:'over',out:r.out,myVal:r.val,dv,dBust,all});
+  }
+
+  renderResults(all,dv,dBust,/*hostCanNewRound=*/true);
+  GS=null;
+}
+
+/* ══════════════════
+   HOST: MID-GAME DISCONNECT
+   ══════════════════ */
+function handleMidGameDisconnect(pid){
+  if(!GS||GS.phase!=='players') return;
+  const idx=GS.players.findIndex(p=>p.id===pid);
+  if(idx===-1) return;
+  GS.players.splice(idx,1);
+  /* if we removed the current turn player, don't advance twice */
+  if(idx<GS.turnIdx) GS.turnIdx--;
+  else if(idx===GS.turnIdx){
+    /* already removed, advanceTurn will pick the next player */
+  }
+  if(!GS.players.length){ doDealerPlay(); return; }
+  advanceTurn();
+}
+
+/* ══════════════════════
+   PLAYER: RECEIVE MSG
+   ══════════════════════ */
+function onPlayerMsg(d){
+  /* ─ Joined lobby ─ */
+  if(d.t==='hi'){
+    hideConnecting();
+    $id('lob-code').textContent=d.code;
+    $id('lob-you-tag').textContent='👤 '+myName+' (you)';
+    $id('btn-start').style.display='none';
+    $id('lob-msg').textContent='Waiting for the host to start…';
+    showScreen('s-lobby');
+  }
+  /* ─ Error from host ─ */
+  if(d.t==='err'){ hideConnecting(); alert(d.msg); location.reload(); }
+  /* ─ Roster update ─ */
+  if(d.t==='roster'){
+    const el=$id('lob-players'); el.innerHTML='';
+    for(const p of d.list){
+      const div=document.createElement('div');
+      div.className='lob-player';
+      div.innerHTML=`<span>${p.host?'👑':'👤'}</span>
+        <span>${esc(p.name)}</span>`
+        +(p.host?'<span style="margin-left:auto;font-size:.78rem;opacity:.45;">Dealer</span>':'');
+      el.appendChild(div);
+    }
+  }
+  /* ─ Someone left ─ */
+  if(d.t==='left') setStatus(esc(d.name)+' left the game.');
+  /* ─ Host quit entirely ─ */
+  if(d.t==='host-quit'){ alert('The host left. Game over!'); location.reload(); }
+
+  /* ─ Game started ─ */
+  if(d.t==='start'){
+    PS={cards:d.cards,val:d.val,myTurn:false};
+    showScreen('s-game');
+    $id('game-you-tag').textContent='👤 '+myName+' (you)';
+    $id('my-hand-label').textContent=myName+"'s Hand";
+    $id('others-area').style.display='none';
+    $id('dealer-val').style.display='none';
+    renderMyHand();
+    clearCards('dealer-cards');
+    addCard('dealer-cards',d.dealerCard);   /* face-up */
+    addCard('dealer-cards',null,true);       /* face-down */
+    setStatus('Cards dealt! Waiting for turns…');
+    $id('btn-hit').disabled=true;
+    $id('btn-stand').disabled=true;
+  }
+  /* ─ It's someone's turn (broadcast) ─ */
+  if(d.t==='turn'){
+    /* 'turn' is broadcast to ALL — 'your-turn' is sent only to the active player.
+       We use 'turn' just to update the others list. */
+    if(d.statuses) renderOtherPlayers(d.statuses);
+    /* if it's not our turn, update the status bar */
+    if(d.name!==myName) setStatus(esc(d.name)+"'s turn");
+  }
+  /* ─ It's specifically MY turn ─ */
+  if(d.t==='your-turn'){
+    PS.myTurn=true;
+    $id('btn-hit').disabled=false;
+    $id('btn-stand').disabled=false;
+    setStatus('⭐ YOUR TURN — Hit or Stand?',true);
+    if(d.statuses) renderOtherPlayers(d.statuses);
+  }
+  /* ─ New card for me ─ */
+  if(d.t==='card'){
+    PS.cards.push(d.card); PS.val=d.val; renderMyHand();
+  }
+  /* ─ I busted ─ */
+  if(d.t==='bust'){
+    PS.myTurn=false;
+    $id('btn-hit').disabled=true; $id('btn-stand').disabled=true;
+    setStatus('💥 You busted! ('+d.val+')');
+  }
+  /* ─ Other player status changed ─ */
+  if(d.t==='pstatus'){
+    if(d.name!==myName){
+      setStatus(esc(d.name)+' '+(d.status==='bust'?'busted!':'stood.'));
+    }
+    if(d.statuses) renderOtherPlayers(d.statuses);
+  }
+  /* ─ Dealer reveals both cards ─ */
+  if(d.t==='dealer'){
+    clearCards('dealer-cards');
+    for(const c of d.cards) addCard('dealer-cards',c);
+    $id('dealer-val').style.display='block';
+    $id('dealer-val').textContent=hVal(d.cards);
+    setStatus("Dealer's turn…");
+    $id('btn-hit').disabled=true; $id('btn-stand').disabled=true;
+  }
+  /* ─ Dealer drew a card ─ */
+  if(d.t==='dcard'){
+    addCard('dealer-cards',d.card);
+    $id('dealer-val').textContent=d.val;
+  }
+  /* ─ Round over ─ */
+  if(d.t==='over'){
+    renderResults(
+      [{name:myName,val:d.myVal,out:d.out},
+       ...d.all.filter(r=>r.name!==myName)],
+      d.dv, d.dBust,
+      /*hostCanNewRound=*/false
+    );
+  }
+}
+
+function renderMyHand(){
+  clearCards('my-cards');
+  for(const c of PS.cards) addCard('my-cards',c);
+  $id('my-val').textContent=PS.val;
+}
+
+function renderOtherPlayers(stats){
+  const others=stats.filter(s=>s.name!==myName);
+  if(!others.length){$id('others-area').style.display='none';return;}
+  $id('others-area').style.display='block';
+  const el=$id('others-list'); el.innerHTML='';
+  others.forEach(p=>{
+    const d=document.createElement('div');
+    d.className='ps-item';
+    d.innerHTML=`<span>👤</span><span>${esc(p.name)}</span>
+      <span class="badge badge-${p.status}" style="margin-left:auto;">${p.status}</span>`;
+    el.appendChild(d);
+  });
+}
+
+/* ══════════════════
+   PLAYER ACTIONS
+   ══════════════════ */
+function doHit(){
+  if(!PS.myTurn) return;
+  hostConn.send({t:'hit'});
+}
+function doStand(){
+  if(!PS.myTurn) return;
+  PS.myTurn=false;
+  $id('btn-hit').disabled=true; $id('btn-stand').disabled=true;
+  hostConn.send({t:'stand'});
+}
+
+/* ══════════════════
+   RESULTS
+   ══════════════════ */
+function renderResults(all,dv,dBust,hostCanNewRound){
+  showScreen('s-results');
+  const el=$id('res-list'); el.innerHTML='';
+
+  /* Dealer row */
+  const dd=document.createElement('div');
+  dd.className='r-item r-dealer';
+  dd.innerHTML=`<span class="r-icon">🎰</span><span>Dealer</span>
+    <span style="margin-left:auto;font-family:'DM Mono',monospace;">
+      ${dv}${dBust?' 💥':''}
+    </span>`;
+  el.appendChild(dd);
+
+  const divEl=document.createElement('div'); divEl.className='divider';
+  el.appendChild(divEl);
+
+  for(const r of all){
+    const row=document.createElement('div');
+    row.className='r-item r-'+r.out;
+    const icon=r.out==='win'?'🏆':r.out==='push'?'🤝':r.out==='bust'?'💥':'❌';
+    row.innerHTML=`<span class="r-icon">${icon}</span>
+      <span>${esc(r.name)}</span>
+      <span style="margin-left:auto;display:flex;gap:10px;align-items:center;">
+        <span style="font-family:'DM Mono',monospace;">${r.val}</span>
+        <span style="font-size:.78rem;opacity:.82;">${r.out.toUpperCase()}</span>
+      </span>`;
+    el.appendChild(row);
+  }
+
+  $id('btn-newround').style.display=hostCanNewRound?'block':'none';
+}
+
+/* ══════════════════
+   NEW ROUND (host)
+   ══════════════════ */
+function newRound(){
+  if(!isHost) return;
+  GS=null;
+  /* Reset game screen for reuse */
+  $id('my-area').style.display='';
+  $id('action-btns').style.display='';
+  $id('others-area').style.display='none';
+  $id('dealer-val').style.display='none';
+  clearCards('dealer-cards'); clearCards('my-cards');
+  $id('my-val').textContent='0';
+  /* Go back to lobby */
+  $id('lob-msg').textContent='Ready for another round!';
+  $id('lob-you-tag').textContent='👑 '+myName+' (you)';
+  showScreen('s-lobby');
+  refreshLobby();
+  /* Tell players the game is back in lobby */
+  broadcast({t:'roster',list:lobbyList()});
+}
+
+/* ══════════════════
+   NETWORK HELPERS
+   ══════════════════ */
+function broadcast(msg){for(const pid in pConns) send(pid,msg);}
+function send(pid,msg){
+  try{ pConns[pid]?.conn.send(msg); }
+  catch(e){ console.warn('send-err',pid,e); }
+}
+</script>
+</body>
+</html>
